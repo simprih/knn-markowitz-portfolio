@@ -1,0 +1,430 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[hmargin=2cm,vmargin=1.7cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx}
+\usepackage{graphicx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{titlesec}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf}
+\titlespacing*{\section}{0pt}{10pt}{4pt}
+\titlespacing*{\subsection}{0pt}{6pt}{2pt}
+\setlist{nosep,leftmargin=*}
+\setlength{\parskip}{4pt}
+\setlength{\parindent}{0pt}
+\setlength{\textfloatsep}{8pt}
+\setlength{\intextsep}{8pt}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcommand{\nb}[1]{\texttt{#1}}
+
+\begin{document}
+
+\noindent{\small Machine Learning Project \hfill ESILV, Financial Engineering major}\\
+{\small Final report (Weeks 1 to 4) \hfill December 2026}\par
+\vspace{6pt}
+\begin{center}
+{\Large\bfseries Regime-Aware Portfolio Allocation}\\[2pt]
+{\large Estimating Markowitz Inputs from Similar Past Market Conditions with $k$-Nearest Neighbors}\\[6pt]
+Simon Prihnenko, Sacha Audouy, Pierre Rançon
+\end{center}
+
+\begin{quote}\small
+\textbf{Summary.} Each week we allocate between six ETFs with a long-only Markowitz optimizer. We ask whether
+the mean and covariance of next week's returns are better estimated from the $k$ past weeks whose market state
+(8 indicators) is closest to today than from a rolling window. On validation (2010-2016) the selected $k$-NN reaches
+a net Sharpe ratio of 1.42 against 1.48 for the 104-week rolling baseline, a difference that is not significant.
+On the test period (2017-2026), run once with frozen settings, all models fall to a Sharpe between 0.32 and 0.46,
+equal weights rank first and no difference is significant. The $k$-NN gives a more accurate covariance and the
+best result in the Covid crash, but it trades four times more than the baseline, and the 2022 joint fall of
+stocks and bonds hurt every bond-heavy portfolio. We report this negative result as it is and explain it.
+\end{quote}
+
+\section{Business Case and Research Question}
+A multi-asset portfolio manager rebalances every week between US equities, emerging equities, Treasuries,
+corporate bonds, gold and real estate. The Markowitz framework \cite{markowitz} needs two inputs for next week:
+the expected returns $\mu$ and the covariance matrix $\Sigma$. In practice they are estimated on the last $N$
+weeks. This window mixes calm and crisis weeks, while correlations between asset classes depend on the market
+regime \cite{ang,kritzman}. Our idea comes from the analogue approach \cite{czasonis}: estimate $\mu$ and $\Sigma$
+with the past weeks that looked most like the current one. The machine learning part is the choice of these
+weeks, with a $k$-nearest-neighbour search \cite{coverhart} on market indicators.
+
+\textbf{Research question.} \emph{After transaction costs, does a regime-aware estimate of the Markowitz inputs
+give a better risk-adjusted performance than a rolling-window estimate?} The target variable is the vector of the
+six next-week ETF returns (a multi-output regression), and the business metric is the net Sharpe ratio of the
+resulting portfolio.
+
+\section{Related Work and Benchmarks}
+\begin{table}[!htb]
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.8cm}LLL@{}}
+\toprule
+Reference & Method & Reported result & What we take from it\\\midrule
+DeMiguel et al.\ \cite{demiguel} & 14 mean-variance models vs $1/N$ & none consistently beats $1/N$ out of sample & $1/N$ is a hard benchmark; the error in $\mu$ is the main problem\\
+Campbell, Thompson \cite{campbell} & return forecasts vs the historical mean & out-of-sample $R^2$ small but useful & our $R^2$ benchmark\\
+Ang, Bekaert \cite{ang} & regime-switching model of returns & correlations rise in the bear regime; regime-aware allocation helps & motivates the HMM (our out-of-course model)\\
+Kritzman et al.\ \cite{kritzman} & Markov-switching regimes & dynamic allocation beats static, mostly by avoiding large losses & regimes matter most in crises\\
+Czasonis et al.\ \cite{czasonis} & forecasts from the most relevant past periods & removing less relevant periods improves forecasts & closest idea to our $k$-NN\\
+Ledoit, Wolf \cite{ledoit2004} & shrinkage covariance & well-conditioned $\Sigma$ with few observations & used for every covariance\\\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Data}
+\textbf{Source and universe.} We use a frozen Yahoo Finance snapshot (\nb{data/raw/yahoo\_prices.csv},
+1 June 2004 to 26 November 2026) so that every result can be reproduced. It holds adjusted prices of SPY (US
+equities), EEM (emerging equities), IEF (7-10 year Treasuries), LQD (investment-grade corporate bonds), GLD (gold)
+and VNQ (US real estate), plus the VIX and the 10-year and 13-week Treasury yields. A Bloomberg export was tried
+first but returned headers without numbers (AI\_AUDIT \#8).
+
+\textbf{Quality, missing values and outliers.} On the 5{,}656 trading days there are no duplicate dates and no
+missing ETF price; each yield series misses 5 days, none of them on a signal date, so no imputation is needed.
+39 daily moves exceed 10\%, the largest being $+22.77\%$ for EEM on 13 October 2008. We keep them: large moves are
+the risk the allocation must face. Returns have fat tails (excess kurtosis 9.5 for SPY, 13.6 for LQD,
+Jarque-Bera $p<0.01$ for all six ETFs), which drives our choice of a bootstrap for inference.
+
+\textbf{Features.} Eight indicators describe the market state at the signal date: \nb{vix\_level},
+\nb{vix\_change\_4w}, \nb{spy\_mom\_12w}, \nb{spy\_vol\_12w}, \nb{corr\_spy\_ief\_12w} (stock-bond correlation),
+\nb{yield\_curve} (10-year minus 13-week yield), \nb{short\_rate\_change\_12w} and \nb{credit\_12w} (12-week LQD
+return minus IEF return). The target for ETF $i$ is $r_{i,t+1}=P_{i,t+1}/P_{i,t}-1$ between two rebalances.
+
+\textbf{Timing.} The portfolio is bought at the last close of each week (rebalance date). Features use data up to
+the previous session (signal date), because an order for a close must be sent before that close is known
+(AI\_AUDIT \#1). The label ends at the next rebalance.
+
+\textbf{Split.} The split is chronological, by rebalance date. Labels that cross a boundary are removed, so no
+validation label ends in the test period (AI\_AUDIT \#3).
+
+\smallskip
+\begin{tabularx}{\linewidth}{@{}llLr@{}}
+\toprule
+Split & Years & Use & Labelled weeks\\\midrule
+Initial pool & 2005-2009 & first history, all EDA decisions & 260\\
+Validation & 2010-2016 & walk-forward evaluation, every model and hyperparameter choice & 364\\
+Test & 2017-2026 & one single run with frozen settings & 515\\\bottomrule
+\end{tabularx}
+
+\section{Exploratory Analysis and the Decisions it Drove}
+All the statistics used for a decision are computed on the pool only (AI\_AUDIT \#4). The main finding is that
+the covariance depends on the regime (Figure~\ref{fig:corr}): in the calmest third of pool weeks the SPY-IEF
+correlation is $+0.13$, in the most stressed third it is $-0.24$, while risky assets move more together (SPY-EEM
+0.76 to 0.86). This is the reason to estimate $\Sigma$ with similar weeks.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.82\linewidth]{../figures/final_regime_correlations.png}
+\vspace{-4pt}
+\caption{Correlations of weekly ETF returns in calm and stressed pool weeks (VIX terciles, 2005-2009).}
+\label{fig:corr}
+\end{figure}
+
+\begin{table}[!htb]
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.3cm}LL@{}}
+\toprule
+Finding (pool) & Evidence & Decision\\\midrule
+Means tiny vs risk & SPY: mean 0.06\%, sd 2.98\% per week & test min-variance, not only max-Sharpe\\
+Fat tails & Jarque-Bera $p<0.01$, all ETFs & block bootstrap, no normal-based test\\
+Different scales & VIX 10 to 81, SPY vol 0.006 to 0.099 & standardize, scaler fitted on past weeks only\\
+Redundant features & corr(VIX, SPY vol) $=0.874$ & feature ablation\\
+Persistent features & yield curve autocorrelation 0.818 at 26 weeks; ADF rejects a unit root for 2 features out of 8 & skip the last $g$ weeks in the $k$-NN, $g\in\{13,26,52\}$\\
+Covariate shift & VIX $\ge 30$: 15.3\% of pool weeks, 5.8\% validation, 6.2\% test; SPY-IEF correlation $-0.259$, $-0.428$, $-0.011$ & expect validation results to be optimistic\\\bottomrule
+\end{tabularx}
+\end{table}
+
+There is no class imbalance (regression), but there is a regime imbalance: stressed weeks are rare, so the
+$k$-NN has few close neighbours in a crisis. We track the neighbour distance to measure it.
+
+\section{Methods}
+\subsection{Portfolio step, common to every model}
+Given estimates $\hat\mu_t$ and $\hat\Sigma_t$, we solve with SciPy's SLSQP either the max-Sharpe or the
+minimum-variance problem, long-only and fully invested with a cap $w_{\max}$ per ETF:
+\[
+\max_w \frac{w^\top(\hat\mu_t-r_{f,t}\mathbf 1)}{\sqrt{w^\top\hat\Sigma_t w}}
+\quad\text{or}\quad \min_w w^\top\hat\Sigma_t w,
+\qquad \textstyle\sum_i w_i=1,\ 0\le w_i\le w_{\max}.
+\]
+$r_{f,t}$ is the 13-week yield divided by 52. If no portfolio has a positive expected excess return, max-Sharpe
+would favour the most volatile portfolio, so we hold the minimum-variance one (AI\_AUDIT \#7). Weights drift with
+returns during the week; turnover is half the sum of absolute changes after drift, and costs are 10 basis points
+per unit of turnover. Every covariance uses Ledoit-Wolf shrinkage \cite{ledoit2004}.
+
+\subsection{Baseline: rolling-window Markowitz}
+$\hat\mu_t$ and $\hat\Sigma_t$ come from the last $L$ completed weeks, $L\in\{26,52,104\}$, with both objectives
+(6 settings, cap 40\%). Equal weights ($1/N$, rebalanced weekly) is the second benchmark.
+
+\subsection{$k$-NN estimator (main model)}
+At week $t$, the candidates are the past weeks $s$ whose label is known at the signal date and that are at least
+$g$ weeks old: $\mathcal{C}_t=\{s:\ \text{end}(s)\le \text{signal}(t),\ s<t-g\}$. The 8 features are standardized
+with a scaler fitted on the weeks known at $t$ only. The neighbour set $\mathcal{N}_t$ holds the $k$ candidates
+closest to $x_t$ in Euclidean distance, and
+\[
+\hat\mu_t=\frac1k\sum_{s\in\mathcal N_t} r_{s+1},\qquad \hat\Sigma_t=\text{LedoitWolf}\big(\{r_{s+1}\}_{s\in\mathcal N_t}\big).
+\]
+The gap $g$ is needed because the features are persistent: without it the nearest weeks are simply the last ones,
+and the $k$-NN would become a short rolling window. Grid on validation: $k\in\{20,40,60,100\}$,
+$g\in\{13,26,52\}$, $w_{\max}\in\{30\%,40\%\}$, two objectives (48 settings). The pool of candidates grows with
+time (expanding window).
+
+\subsection{Decision tree, Lasso and Voting (mean forecasts)}
+Min-variance ignores $\hat\mu_t$, so a better mean can only help in max-Sharpe mode. We fit two course models on the
+same 8 features: a regression tree \cite{cart} (depth $\{2,3,5\}$, at least $\{20,50\}$ weeks per leaf) and a
+Lasso \cite{lasso} in a pipeline with a scaler ($\alpha\in\{10^{-5},10^{-4},10^{-3}\}$). Both are refit every 13 weeks
+on all weeks with a known label (expanding window); hyperparameters maximize the mean out-of-sample $R^2$ on
+validation. Voting averages the mean forecasts of the $k$-NN, the tree and the Lasso with equal weights, as
+\nb{VotingRegressor} does; the covariance is the $k$-NN one, the objective max-Sharpe.
+
+\subsection{Gaussian hidden Markov model (out-of-course model)}
+Following Ang and Bekaert \cite{ang}, the market switches between $K$ hidden regimes. A Gaussian HMM with full
+covariances is fitted on the standardized features of the weeks up to $t$ (5 random starts, the best converged
+likelihood kept, refit every 13 weeks, $K\in\{2,3\}$). The regime of each week is the arg-max of the
+\emph{filtered} probability $P(z_s\mid x_{1:s})$, computed with our own forward recursion
+\cite{rabiner}; smoothed probabilities would use later weeks. At each refit regimes are sorted by their mean VIX,
+because the solver numbers them arbitrarily (AI\_AUDIT \#9). $\hat\mu_t$, $\hat\Sigma_t$ come from the past
+labelled weeks in the current regime; below 30 such weeks we would fall back to the baseline (never needed).
+
+\section{Evaluation Protocol}
+\textbf{Walk-forward.} Every strategy is evaluated week by week on the same 364 validation weeks (first decision
+8 January 2010), with the same optimizer, cap and costs; only $\hat\mu_t$ and $\hat\Sigma_t$ change.
+Hyperparameters are searched on this one chronological split, never with a shuffled K-fold. The search budget
+is: baseline 6 settings, $k$-NN 48, tree 6, Lasso 3, HMM 4.
+
+\textbf{Metrics.} Annualized return and volatility, net Sharpe ratio of weekly excess returns ($\times\sqrt{52}$),
+maximum drawdown, weekly turnover. For forecasts: out-of-sample $R^2$ of $\hat\mu$ against the expanding
+historical mean \cite{campbell}, and for $\hat\Sigma$ the mean absolute error between the predicted variance of a
+fixed portfolio and its realized variance (sum of squared daily returns over the holding week).
+
+\textbf{Uncertainty.} Sharpe differences use a paired moving-block bootstrap \cite{kunsch} (2{,}000 resamples,
+8-week blocks, both strategies on the same blocks) and a stationary bootstrap \cite{politis} as a check.
+Because each selected model is the best of several settings, White's Reality Check \cite{white} tests whether the
+best gain is more than luck.
+
+\textbf{Leakage controls.} (i) features at the signal date, before the trade; (ii) a past week is used only if its
+label is known at the signal date; (iii) scalers, models and HMM fitted on past weeks only; (iv) labels crossing a
+split boundary removed; (v) in the $k$-NN notebook, an \nb{assert} checks every neighbour on every validation
+week, and setting all data after $t$ to zero leaves the estimate unchanged; (vi) the test was run once, after
+the team validated every notebook.
+
+\section{Results on Validation (2010-2016)}
+\subsection{Baseline}
+\begin{tabularx}{\linewidth}{@{}Lrr@{}}
+\toprule
+Window & Max-Sharpe & Minimum variance\\\midrule
+26 weeks & 0.625 & 1.109\\
+52 weeks & 0.698 & 1.258\\
+104 weeks & 1.318 & \textbf{1.482}\\\bottomrule
+\end{tabularx}
+
+\smallskip
+Minimum variance wins for every window and the longest window is best. The selected rule (104 weeks, minimum
+variance) beats $1/N$ (0.708) by $+0.77$, 95\% interval $[+0.22,+1.34]$, and White's Reality Check gives
+$p=0.01$ for the best of six rules. The 52-week rolling mean has a negative $R^2$ for all six ETFs (from $-2.07\%$
+to $-0.45\%$): the means are noise, which is why max-Sharpe loses. The rule ranks first under 0, 5 and 20 bps of
+costs, a 30\% cap and both halves of the period.
+
+\subsection{$k$-NN}
+The best setting is $k=60$, $g=52$, cap 40\%, minimum variance: net Sharpe \textbf{1.421}. No setting beats the
+baseline (0 out of 48). The result is stable: minimum variance beats max-Sharpe for all 24 pairs $(k,g,w_{\max})$
+(minimum-variance settings range from 0.920 to 1.421, max-Sharpe from 0.570 to 1.057) and a larger $k$ is better.
+
+\smallskip
+\begin{tabularx}{\linewidth}{@{}Lrrrrrr@{}}
+\toprule
+Strategy & Return & Volatility & Net Sharpe & Gross Sharpe & Max DD & Turnover/wk\\\midrule
+Equal weight & 6.34\% & 9.14\% & 0.708 & 0.713 & 10.69\% & 0.88\%\\
+Baseline 104w min-var & 7.00\% & 4.57\% & 1.482 & 1.493 & 5.44\% & 0.99\%\\
+$k$-NN ($k=60$, $g=52$) & 7.12\% & 4.86\% & 1.421 & 1.467 & 5.23\% & 4.36\%\\\bottomrule
+\end{tabularx}
+
+\smallskip
+The $k$-NN has a slightly higher return and smaller drawdown, but trades four times more: the neighbours change
+every week. The difference with the baseline, $-0.061$, has an interval $[-0.31,+0.14]$ (not significant); against
+$1/N$ the gain is $+0.713$, $[+0.26,+1.14]$. White's Reality Check of the 48 settings against the baseline gives
+$p=0.95$: no evidence of extra skill. Its covariance is more accurate on the baseline's portfolio (variance MAE
+$3.89\times10^{-5}$ vs $4.09\times10^{-5}$) and its mean has a positive $R^2$ for SPY (0.92\%) and EEM (0.28\%).
+
+\textbf{Does it react to regimes?} Yes (Figure~\ref{fig:knnw}). In the 54 stressed validation weeks
+(VIX $\ge 23.36$) the $k$-NN holds more gold (11.3\% vs 5.8\% in calm weeks) and less SPY (15.4\% vs 21.6\%).
+These weeks have fewer close neighbours (mean distance 2.62 vs 1.65), and their neighbours are less stressed than
+the week itself (mean VIX 22.3): rare regimes are the weak point of an analogue method.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.85\linewidth]{../figures/final_knn_weights.png}
+\vspace{-4pt}
+\caption{Weights of the selected $k$-NN on validation, and the VIX (dashed: stress threshold 23.4).}
+\label{fig:knnw}
+\end{figure}
+
+\subsection{Mean forecasts: tree, Lasso and Voting}
+\begin{tabularx}{\linewidth}{@{}Lrrrrrr|r@{}}
+\toprule
+Out-of-sample $R^2$ (\%) & SPY & EEM & IEF & LQD & GLD & VNQ & Mean\\\midrule
+$k$-NN mean & 0.92 & 0.28 & $-0.48$ & $-2.91$ & $-0.19$ & $-0.07$ & $-0.41$\\
+Tree (depth 2, leaf 20) & $-0.65$ & $-2.60$ & $-0.73$ & $-0.65$ & 0.15 & 1.04 & $-0.58$\\
+Lasso ($\alpha=10^{-3}$) & 0.08 & 1.24 & $-0.22$ & 1.05 & $-1.66$ & $-0.73$ & $-0.04$\\
+Voting & 0.75 & 0.68 & $-0.16$ & 0.06 & $-0.13$ & 1.13 & \textbf{0.39}\\\bottomrule
+\end{tabularx}
+
+\smallskip
+Deeper trees overfit (mean $R^2$ $-8.47\%$ at depth 5). At the last refit, the best Lasso keeps 16 coefficients out of 48 and does not
+use the VIX level; its best $\alpha$ is at the edge of the grid, but a larger one sets every coefficient to zero and
+returns the historical mean. Voting is the only model with a positive mean $R^2$, because the three models make
+different errors (the tree's forecasts are almost uncorrelated with the others for most ETFs). This gain is too
+small for the portfolio: in max-Sharpe mode Voting reaches 0.861, against 1.482 for the baseline
+($-0.62$, $[-1.18,-0.10]$, significantly worse).
+
+\subsection{HMM}
+The best setting is 3 regimes with minimum variance: net Sharpe 1.315 ($-0.167$ vs the baseline,
+$[-0.39,+0.04]$; $+0.606$ vs $1/N$). It is the most stable model (1.36\% turnover per week, 29 regime changes in 7
+years, 8 of them on a refit week). The gap comes mostly from the return (6.38\% vs 7.00\%; volatility 4.72\% vs
+4.57\%). Its covariance is not clearly worse: higher variance error on the baseline's weights
+($4.54\times10^{-5}$ vs $4.09\times10^{-5}$) but lower on its own weights ($4.02\times10^{-5}$ vs
+$4.60\times10^{-5}$). What differs is the age of the data: in the calm regime the weeks used are 5.9 years old on
+average, so the covariance is old rather than imprecise (AI\_AUDIT \#11). Unlike Ang and Bekaert, who model
+returns, we learn regimes on the features; since the yield curve is not stationary, the regimes partly separate
+years instead of market states.
+
+\subsection{Feature ablation}
+We removed each feature in turn from the selected $k$-NN, with a rule fixed beforehand: drop a feature only if
+the gain has a 95\% interval above zero. None has (Figure~\ref{fig:abl}), so the 8 features are kept. Without
+\nb{vix\_level} or \nb{spy\_vol\_12w}, more than 92\% of the neighbours stay the same, which confirms their
+redundancy. Removing \nb{vix\_change\_4w} is significantly worse ($-0.117$, $[-0.203,-0.026]$).
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.66\linewidth]{../figures/final_ablation.png}
+\vspace{-4pt}
+\caption{Change in the $k$-NN net Sharpe when one feature is removed, with 95\% block-bootstrap intervals.}
+\label{fig:abl}
+\end{figure}
+
+\section{Final Test (2017-2026, one run)}
+\begin{tabularx}{\linewidth}{@{}Lrrrrrr@{}}
+\toprule
+Strategy (frozen) & Return & Volatility & Net Sharpe & Gross Sharpe & Max DD & Turnover/wk\\\midrule
+Equal weight & 7.17\% & 11.03\% & \textbf{0.458} & 0.462 & 22.56\% & 0.76\%\\
+Baseline 104w min-var & 5.41\% & 7.52\% & 0.409 & 0.417 & 19.96\% & 1.14\%\\
+$k$-NN & 4.88\% & 7.48\% & 0.343 & 0.375 & 20.03\% & 4.62\%\\
+Voting (max-Sharpe) & 5.72\% & 10.99\% & 0.336 & 0.437 & 20.63\% & 21.33\%\\
+HMM & 4.66\% & 7.26\% & 0.322 & 0.333 & 18.35\% & 1.47\%\\\bottomrule
+\end{tabularx}
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.86\linewidth]{../figures/final_test_wealth.png}
+\vspace{-4pt}
+\caption{Growth of \$1 after costs on the test period. Grey: Q4 2018, Covid 2020, 2022.}
+\label{fig:test}
+\end{figure}
+
+\textbf{The validation ranking does not hold.} All Sharpe ratios fall (1.482 to 0.409 for the baseline) and equal
+weights ranks first. The three minimum-variance models still halve the volatility of $1/N$, but with a lower
+return and a max drawdown almost as large (18.35\% to 20.03\% vs 22.56\%).
+
+\smallskip
+\begin{tabularx}{\linewidth}{@{}Lrrr|rrr@{}}
+\toprule
+ & \multicolumn{3}{c|}{Return in the episode} & \multicolumn{3}{c}{Max drawdown in the episode}\\
+Strategy & Q4 2018 & Covid 2020 & 2022 & Q4 2018 & Covid 2020 & 2022\\\midrule
+Equal weight & $-3.08\%$ & $-6.88\%$ & $-16.18\%$ & 4.27\% & 21.05\% & 22.56\%\\
+Baseline & $-0.82\%$ & $-0.31\%$ & $-13.05\%$ & 2.25\% & 12.58\% & 18.17\%\\
+$k$-NN & $-2.17\%$ & $\mathbf{+1.95\%}$ & $-15.59\%$ & 3.16\% & \textbf{11.82\%} & 19.79\%\\
+Voting & $-7.93\%$ & $-6.08\%$ & $-13.01\%$ & 8.78\% & 15.88\% & 20.63\%\\
+HMM & $+0.22\%$ & $+1.16\%$ & $-13.18\%$ & 1.79\% & 12.01\% & 18.06\%\\\bottomrule
+\end{tabularx}
+
+\smallskip
+The regime-aware models did well in the crisis that resembled the past: in the Covid crash the $k$-NN gained
+1.95\% and the HMM 1.16\% while $1/N$ lost 6.88\%. In 2022 every model lost between 13\% and 16\%: stocks and bonds
+fell together, so the bonds held by the minimum-variance portfolios did not protect them.
+
+\smallskip
+\begin{tabularx}{\linewidth}{@{}Lrll@{}}
+\toprule
+Comparison (test) & Sharpe difference & 95\% CI, 8-week blocks & 95\% CI, stationary\\\midrule
+$k$-NN $-$ baseline & $-0.066$ & $[-0.29,+0.12]$ & $[-0.27,+0.12]$\\
+$k$-NN $-$ equal weight & $-0.116$ & $[-0.49,+0.12]$ & $[-0.45,+0.16]$\\
+Baseline $-$ equal weight & $-0.050$ & $[-0.42,+0.19]$ & $[-0.40,+0.23]$\\
+Voting $-$ baseline & $-0.073$ & $[-0.43,+0.43]$ & $[-0.52,+0.40]$\\
+HMM $-$ baseline & $-0.087$ & $[-0.27,+0.12]$ & $[-0.29,+0.09]$\\\bottomrule
+\end{tabularx}
+
+\smallskip
+No difference is significant. The $k$-NN stays 0.066 below the baseline, almost the gap measured on validation
+($-0.061$). Its covariance is again more accurate (variance MAE $7.01\times10^{-5}$ vs $8.27\times10^{-5}$), and the
+mean forecasts remain noise ($R^2$ from $-2.46\%$ to $0.63\%$ for the $k$-NN, $-2.00\%$ to $0.21\%$ for Voting).
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.7\linewidth]{../figures/final_sharpe_validation_test.png}
+\vspace{-4pt}
+\caption{Net Sharpe of the five frozen strategies on validation and on the test period.}
+\end{figure}
+
+\section{Discussion: Failure Modes and Limitations}
+\textbf{Covariate shift.} The EDA flagged it: the SPY-IEF correlation was $-0.43$ on average in validation and
+$-0.01$ in test. Every minimum-variance portfolio relies on bonds as a hedge (IEF and LQD held 74\% of the baseline on
+validation), so the shift hits all of them. Validation also contained no stress episode, which made it an
+optimistic period to choose settings on.
+
+\textbf{Turnover.} The $k$-NN estimates are better, yet its net Sharpe is lower: before costs the gap with the baseline
+is less than half as large (gross 1.467 vs 1.493 on validation). A distance-based neighbour set is unstable from one week to
+the next. A turnover penalty or a smoothing of the weights is the natural next step; we did not tune it, because
+adding it after seeing validation results would have been a second search on the same weeks.
+
+\textbf{Noisy means.} With weekly returns the selected mean forecasts have $|R^2|$ below 3\% for every ETF, on validation and on the test. Even the Voting gain
+($+0.39\%$) is economically too small for max-Sharpe; the useful signal is in the covariance.
+
+\textbf{Rare and new regimes.} An analogue method can only find what the past contains: in stressed weeks neighbours
+are far, and 2022 (inflation and rate shock) had few analogues in 2005-2016. The HMM has the symmetric problem of
+old data in the calm regime.
+
+\textbf{Overfitting of the validation period.} We tried 67 settings in total on the same 364 weeks. We controlled
+it with a grid fixed in Week 1, White's Reality Check, an ablation rule fixed in advance and a single test run;
+the test confirms that the small validation gaps (a few hundredths of Sharpe) were not reliable.
+
+\textbf{Other limits.} Six ETFs only; a frozen snapshot that ends in November 2026; costs fixed at 10 bps; ETF
+history starting in 2004, which gives few crisis weeks to learn from.
+
+\section{Conclusion}
+For this business case the answer to our question is \emph{no}: after costs, estimating the Markowitz inputs from
+similar past weeks does not beat a long rolling window, on validation (1.421 vs 1.482) or on the test
+(0.343 vs 0.409), and neither difference is significant. Three lessons remain useful for a portfolio manager.
+(1) Weekly expected returns are not predictable with these features, so objectives that ignore them win.
+(2) Regime-aware estimation does improve the covariance and reacts to stress (best result in the Covid crash), but
+its benefit is lost in turnover. (3) The largest risk is a new regime: when stocks and bonds fell together in 2022,
+no model trained on the past could protect a bond-heavy portfolio. Equal weights, hardest to beat as DeMiguel et al.
+\cite{demiguel} found, ranked first on the test, though not significantly.
+
+\section{Reproducibility and Use of AI}
+The pipeline is in \nb{notebooks/01} to \nb{09} (data, EDA, baseline, $k$-NN, tree/Lasso/Voting, HMM, ablation,
+final test, report figures), with pinned versions in \nb{requirements.txt}, relative paths and fixed seeds (42).
+Notebooks 02 and 03 end with \nb{assert} cells that reproduce the Week 2 numbers, and notebook 08 was checked on the
+validation period before its single run. Claude and ChatGPT were used to draft code and text; every high-stakes
+interaction is in \nb{ai\_governance/PROMPT\_LOG.md}, and the 11 flaws we caught in AI outputs (for example trading
+at the close used for the signal, a validation label ending in the test, regime numbers changing at each refit, and
+interpretations not supported by the outputs) are in \nb{AI\_AUDIT.md}. Module ownership is in
+\nb{CONTRIBUTIONS.md}.
+
+\begin{thebibliography}{99}\footnotesize
+\setlength{\itemsep}{0pt}
+\bibitem{ang} A.~Ang, G.~Bekaert (2002). International asset allocation with regime shifts. \emph{Rev. Financ. Stud.} 15(4).
+\bibitem{cart} L.~Breiman, J.~Friedman, R.~Olshen, C.~Stone (1984). \emph{Classification and Regression Trees}. Wadsworth.
+\bibitem{campbell} J.~Y.~Campbell, S.~B.~Thompson (2008). Predicting excess stock returns out of sample. \emph{Rev. Financ. Stud.} 21(4).
+\bibitem{coverhart} T.~Cover, P.~Hart (1967). Nearest neighbor pattern classification. \emph{IEEE Trans. Inf. Theory} 13(1).
+\bibitem{czasonis} M.~Czasonis, M.~Kritzman, D.~Turkington (2020). Addition by subtraction: a better way to forecast factor returns (and everything else). \emph{J. Portf. Manag.} 46(8).
+\bibitem{demiguel} V.~DeMiguel, L.~Garlappi, R.~Uppal (2009). Optimal versus naive diversification. \emph{Rev. Financ. Stud.} 22(5).
+\bibitem{kritzman} M.~Kritzman, S.~Page, D.~Turkington (2012). Regime shifts: implications for dynamic strategies. \emph{Financ. Anal. J.} 68(3).
+\bibitem{kunsch} H.~R.~Künsch (1989). The jackknife and the bootstrap for general stationary observations. \emph{Ann. Stat.} 17(3).
+\bibitem{ledoit2004} O.~Ledoit, M.~Wolf (2004). A well-conditioned estimator for large-dimensional covariance matrices. \emph{JMVA} 88(2).
+\bibitem{markowitz} H.~Markowitz (1952). Portfolio selection. \emph{J. Finance} 7(1).
+\bibitem{politis} D.~N.~Politis, J.~P.~Romano (1994). The stationary bootstrap. \emph{J. Am. Stat. Assoc.} 89(428).
+\bibitem{rabiner} L.~R.~Rabiner (1989). A tutorial on hidden Markov models and selected applications in speech recognition. \emph{Proc. IEEE} 77(2).
+\bibitem{lasso} R.~Tibshirani (1996). Regression shrinkage and selection via the lasso. \emph{J. R. Stat. Soc. B} 58(1).
+\bibitem{white} H.~White (2000). A reality check for data snooping. \emph{Econometrica} 68(5).
+\end{thebibliography}
+\end{document}

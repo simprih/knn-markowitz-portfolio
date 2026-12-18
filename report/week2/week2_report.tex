@@ -1,0 +1,298 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[hmargin=2cm,vmargin=1.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx}
+\usepackage{graphicx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{titlesec}
+\titlespacing*{\section}{0pt}{8pt}{3pt}
+\setlist{nosep,leftmargin=*}
+\setlength{\parskip}{3pt}
+\setlength{\parindent}{0pt}
+\setlength{\textfloatsep}{6pt}
+\setlength{\intextsep}{6pt}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+% ---------- Review colours (remove before submission) ----------
+% \changed{...} = modified text (red), \todo{...} = still to add or discuss (blue)
+\newcommand{\changed}[1]{#1}
+\newcommand{\todo}[1]{}
+% Final version: replace the two lines above by
+% \newcommand{\changed}[1]{#1}
+% \newcommand{\todo}[1]{}
+
+\begin{document}
+
+\noindent{\small Machine Learning Project \hfill ESILV, Financial Engineering major}\\
+{\small Week 2: Data Preparation and Baseline \hfill December 2026}\par
+\vspace{6pt}
+\begin{center}
+{\Large\bfseries Regime-Aware Portfolio Allocation}\\[2pt]
+{\large Estimating Markowitz Inputs from Similar Past Market Conditions with $k$-Nearest Neighbors}\\[6pt]
+Simon Prihnenko, Sacha Audouy, Pierre Rançon
+\end{center}
+
+\section{Context and Motivation}
+In Week 1 we asked whether the periods most similar to the current market provide better inputs for a
+Markowitz allocation than a recent rolling window. In Week 2 we prepare the weekly dataset and
+measure the performance of rolling Markowitz and equal weights on the same validation dates.
+The rolling strategy gives us a reference for the expected returns and covariances. Equal weights
+show how much the allocation gains from estimating these inputs \cite{demiguel}.
+
+\section{Related Work and Benchmarks}
+\begin{table}[!htb]
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.7cm}LLL@{}}
+\toprule
+Reference & Method & Reported result & What we take from it\\\midrule
+DeMiguel et al.\ \cite{demiguel} & 14 mean-variance models vs $1/N$, 7 datasets & none consistently beats $1/N$; about 3{,}000 months of data needed for 25 assets & $1/N$ is a hard benchmark; the error in $\mu$ is the main problem\\
+Campbell, Thompson \cite{campbell} & return forecasts vs the historical mean & out-of-sample $R^2$ small but economically meaningful & our $R^2$ benchmark; a small positive $R^2$ is already good\\
+Kritzman et al.\ \cite{kritzman} & Markov-switching regimes & dynamic allocation beat static, mostly by avoiding large losses & motivates regimes and the HMM\\
+Czasonis et al.\ \cite{czasonis} & forecast from the most relevant past periods & removing the least relevant periods improves forecasts & closest idea to our $k$-NN\\
+Gu, Kelly, Xiu \cite{gu} & ML on individual stocks & long-short Sharpe ratios above 2 & upper reference on another universe\\\bottomrule
+\end{tabularx}
+\end{table}
+Our baseline agrees with this literature: the rolling mean has a negative $R^2$ for all six ETFs, and
+the rule that ignores the mean is the strongest. Week 3 tests whether neighbours chosen by market state
+give better $\mu$ and $\Sigma$ than a rolling window.
+
+\section{Data Preparation}
+\textbf{Data source.} We use the same frozen Yahoo Finance snapshot (\url{https://finance.yahoo.com}) as
+Week 1. It contains adjusted prices for SPY (US equities), EEM (emerging equities), IEF (Treasuries),
+LQD (investment-grade credit), GLD (gold) and VNQ (real estate). The VIX and the two yield indices
+(\texttt{\^{}TNX} and \texttt{\^{}IRX}) are used as quoted. The 2004 data provide the lookback history.
+Our weekly sample runs through 20 November 2026.
+
+\textbf{Data checks.} On NYSE sessions in the study period, the snapshot contains no duplicate dates,
+no missing ETF closes and five missing dates for each yield series. We align all inputs on the same
+signal date. All chosen signal dates have the required quotes, so no fill is needed. The audit flags
+daily moves above 10\% in absolute value. The largest was a 22.8\% gain in EEM on 13 October 2008.
+We keep these returns because large market moves are part of the allocation problem.
+
+\textbf{Timing.} The rebalance is at the final NYSE close of each week. We use data through the
+preceding trading session to compute the signal and portfolio weights. This corrects the trading
+convention in the Week 1 specification and avoids using the execution price when making the order.
+For the first validation decision, the signal date is 7 January 2010 and the rebalance is on 8 January.
+The target return is measured at the close on 15 January. If Friday is a holiday, the actual last
+session determines the rebalance date.
+
+\smallskip
+\begin{tabularx}{\linewidth}{@{}llLr@{}}
+\toprule
+Split & Rebalance years & Use & Labelled weeks\\\midrule
+Initial pool & 2005-2009 & Historical observations and exploratory analysis & 260\\
+Validation & 2010-2016 & Walk-forward evaluation and parameter selection & 364\\
+Test & 2017-2026 & Final evaluation after model selection & 515\\\bottomrule
+\end{tabularx}
+
+\smallskip
+The full weekly file contains 1{,}142 states. The supervised file contains 1{,}139 complete rows.
+Two labels span a split boundary and one target falls beyond the snapshot. Only the states are kept
+for those three weeks. Splits use the actual rebalance date. For example, the week labelled 1 January 2010
+rebalances on 31 December 2009 and belongs to the pool. Its label ends in validation and is omitted.
+
+\section{Feature Engineering and Targets}
+\textbf{Features.} The eight indicators from Week 1 are computed on the preceding-session signal
+prices and yields. The ETF returns used by the optimizer are calculated between execution closes.
+
+\begin{table}[!htb]
+\small\begin{tabularx}{\linewidth}{@{}clLl@{}}
+\toprule
+\# & Feature & Definition & Captures\\\midrule
+1 & vix\_level & VIX level & Market uncertainty\\
+2 & vix\_change\_4w & VIX change over four weeks & Change in uncertainty\\
+3 & spy\_mom\_12w & SPY cumulative return over 12 weeks & Equity trend\\
+4 & spy\_vol\_12w & Standard deviation of SPY weekly returns over 12 weeks & Equity volatility\\
+5 & corr\_spy\_ief\_12w & SPY-IEF weekly return correlation over 12 weeks & Stock-bond link\\
+6 & yield\_curve & 10-year yield minus 13-week yield & Term structure\\
+7 & short\_rate\_change\_12w & Change in the 13-week yield over 12 weeks & Short-rate trend\\
+8 & credit\_12w & 12-week LQD return minus 12-week IEF return & Credit proxy\\\bottomrule
+\end{tabularx}
+\end{table}
+
+\smallskip
+\textbf{Targets.} For each ETF $i$, the label is $r_{i,t+1}=P_{i,t+1}/P_{i,t}-1$, with $P$ denoting
+the adjusted price at execution. We compute the targets on the full weekly calendar before
+filtering rows, so each target always describes one holding week.
+
+\section{Exploratory Data Analysis}
+We use the initial pool for feature correlations and target distributions. VIX and 12-week SPY
+volatility have a correlation of $0.874$, which gives us a specific pair to check in feature
+ablation. We keep both columns at this stage. The LQD-IEF gap is a credit proxy that also picks up
+differences in interest-rate exposure. For the validation feature summary, the scaler is fitted
+on the initial pool.
+
+\smallskip
+\begin{tabularx}{\linewidth}{@{}Lrrrrr@{}}
+\toprule
+ETF & Mean (\%) & Std. dev. (\%) & 5th pct. (\%) & 95th pct. (\%) & Positive (\%)\\\midrule
+SPY & 0.06 & 2.98 & $-4.53$ & 3.95 & 52.31\\
+EEM & 0.39 & 4.56 & $-6.33$ & 7.12 & 56.15\\
+IEF & 0.10 & 0.93 & $-1.53$ & 1.58 & 53.85\\
+LQD & 0.08 & 1.20 & $-1.19$ & 1.63 & 54.62\\
+GLD & 0.41 & 2.99 & $-4.81$ & 4.55 & 61.54\\
+VNQ & 0.16 & 5.08 & $-7.07$ & 7.25 & 53.85\\\bottomrule
+\end{tabularx}
+
+\smallskip
+The table summarizes the six next-week return distributions on the 260 labelled pool weeks.
+The positive shares describe
+the samples. We forecast the continuous returns.
+
+\section{Baseline Strategy}
+\textbf{Rolling Markowitz.} At each signal date, the baseline uses the latest $L$ completed holding
+weeks known by that date, with $L\in\{26,52,104\}$ chosen on validation. It estimates $\hat\mu_t$ with the sample mean and $\hat\Sigma_t$ with the Ledoit-Wolf
+estimator \cite{ledoit2004}, which shrinks the sample covariance towards a scaled identity.
+This keeps the allocation and evaluation comparable when we later replace the rolling window
+with the $k$-NN estimates \cite{markowitz}.
+
+\textbf{Optimization.} We maximize the forecast excess return per unit of forecast volatility.
+The portfolios are fully invested and long-only, with an individual ETF cap of 40\%.
+\[
+ \max_w \frac{w^\top(\hat\mu_t-r_{f,t}\mathbf 1)}{\sqrt{w^\top\hat\Sigma_t w}},
+ \qquad \sum_i w_i = 1,\qquad 0\le w_i\le 0.40.
+\]
+The weekly rate is $r_{f,t}=\text{IRX}_t/(100\times52)$, using the yield at the signal. We also
+minimize $w^\top\hat\Sigma_t w$ under the same constraints to test how much the mean forecast
+contributes. We use SciPy's SLSQP solver. If no feasible portfolio has a positive expected excess return, maximizing a negative Sharpe ratio would favour the most volatile portfolio, so we hold the minimum-variance portfolio instead.
+
+\textbf{Benchmark and costs.} The reference portfolio resets to $1/6$ in each ETF weekly.
+For every portfolio, one-way turnover is half the sum of absolute changes from the previous
+holdings after market drift. Costs are 10 basis points per unit of turnover, with 10 basis
+points for the initial purchase from cash.
+
+\section{Evaluation Strategy}
+\textbf{Walk-forward validation.} We calculate the forecasts and weights in chronological order
+on 364 holding weeks from 8 January 2010 to 30 December 2016. At each signal, the estimation
+window contains only returns completed by that date. We compare three window lengths (26, 52 and
+104 weeks) and the two objectives to maximize the net validation Sharpe. The 2017-2026 sample is
+the holdout for the final model comparison. Together, these steps form our AutoML v0.1 pipeline:
+automatic data preparation from the frozen snapshot, a fixed feature set (feature selection comes
+in Week 3), model selection over two objectives and a hyperparameter search over the window, all
+on one fixed chronological validation split (as with \texttt{PredefinedSplit}, never a shuffled K-fold).
+
+\textbf{Metrics.} We report annualized compounded return and volatility, Sharpe of weekly excess
+returns annualized with $\sqrt{52}$, maximum drawdown and average turnover. For the mean forecasts,
+we use MSE and out-of-sample $R^2$ against an expanding historical mean \cite{campbell}.
+For variance, we compare estimates for the same 52-week minimum-variance holdings against the
+sum of squared daily portfolio returns over the next holding week.
+\textbf{Uncertainty.} Sharpe differences use a paired moving-block bootstrap: both strategies are
+resampled on the same blocks of 8 consecutive weeks. Blocks keep calm and stressed weeks together,
+since weekly volatility is persistent; resampling single weeks would understate the uncertainty.
+
+\section{Initial Results}
+\textbf{Validation grid.} Each cell is the annualized net Sharpe over the same weeks, with a 40\%
+cap. The 104-week minimum-variance rule has the best net Sharpe, so it is the reference that the
+Week 3 models must beat. The 52-week max-Sharpe rule is the comparison planned in Week 1.
+
+\smallskip
+\begin{tabularx}{\linewidth}{@{}Lrr@{}}
+\toprule
+Window & Max-Sharpe objective & Minimum-variance objective\\\midrule
+26 weeks & 0.625 & 1.109\\
+52 weeks & 0.698 & 1.258\\
+104 weeks & 1.318 & \textbf{1.482}\\\bottomrule
+\end{tabularx}
+
+\smallskip
+\textbf{Portfolio results after costs.} Annual return is compounded and annualized. Turnover is
+the weekly average. The star marks the rule selected on this validation sample.
+
+\smallskip
+\begin{tabularx}{\linewidth}{@{}Lrrrrr@{}}
+\toprule
+Strategy & Ann. return & Ann. vol. & Sharpe & Max drawdown & Turnover/wk\\\midrule
+Equal weight & 6.34\% & 9.14\% & 0.708 & 10.69\% & 0.88\%\\
+52-week max Sharpe & 4.64\% & 6.69\% & 0.698 & 8.49\% & 7.12\%\\
+104-week min. variance* & 7.00\% & 4.57\% & 1.482 & 5.44\% & 0.99\%\\\bottomrule
+\end{tabularx}
+
+\smallskip
+The selected rule beats equal weights by $+0.77$ in net Sharpe. A paired moving-block bootstrap
+(2{,}000 resamples of 8-week blocks) gives a 95\% interval of $[+0.22,\,+1.34]$, which excludes zero. Because this rule is the best of six, we also run White's Reality Check \cite{white} on the same bootstrap: with no real skill, the best of six would beat equal weights by more than $+0.57$ only 5\% of the time, and the observed $+0.77$ gives $p=0.01$.
+The 52-week max-Sharpe rule has a gross Sharpe of 0.753 (0.713 for equal weights), but its weekly
+turnover of 7.1\% lowers its net Sharpe to 0.698. Its difference with equal weights ($-0.01$,
+interval $[-0.43,\,+0.56]$) is not significant.
+
+\textbf{Robustness.} The rows below are checks, not used for the selection: other costs, a 30\%
+cap and the two halves of the validation period (net Sharpe, \texttt{week2\_robustness.csv}).
+
+\smallskip
+\begin{tabularx}{\linewidth}{@{}Lrrrr@{}}
+\toprule
+Setting & Equal weight & 52-week max Sharpe & 104-week max Sharpe & 104-week min. var.\\\midrule
+Costs 0 bps & 0.713 & 0.753 & 1.350 & 1.493\\
+Costs 5 bps & 0.711 & 0.725 & 1.334 & 1.488\\
+Costs 20 bps & 0.703 & 0.642 & 1.286 & 1.471\\
+Cap 30\% & 0.708 & 0.877 & 1.214 & 1.343\\
+2010-2013 only & 0.780 & 0.989 & 1.601 & 1.768\\
+2014-2016 only & 0.599 & 0.282 & 0.924 & 1.080\\\bottomrule
+\end{tabularx}
+
+\smallskip
+The 104-week minimum-variance rule ranks first among the six grid rules in every row. All rules
+earn less in 2014-2016, and the 52-week max-Sharpe rule falls below equal weights there (0.28
+against 0.60), as expected from its noisy mean. The block length barely moves the bootstrap interval of the selected rule against equal
+weights: $[+0.21,\,+1.33]$ with 4-week blocks and $[+0.20,\,+1.44]$ with 12-week blocks. Week 1 planned a stationary bootstrap with random block lengths \cite{politis}; we use fixed 8-week blocks, which are simpler to pair across strategies. A stationary bootstrap with a mean block of 8 weeks gives $[+0.23,\,+1.39]$, so the choice does not change the conclusion.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.85\linewidth]{../figures/week2_validation_wealth.png}
+\vspace{-6pt}
+\caption{Growth of \$1 after costs on the validation weeks (2010-2016).}
+\end{figure}
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.85\linewidth]{../figures/week2_selected_weights.png}
+\vspace{-6pt}
+\caption{Weights of the selected rule (104-week minimum variance) on the validation weeks. IEF and LQD
+hold 74\% on average, which is why a joint stock-bond fall such as 2022 is a risk for this rule.}
+\end{figure}
+
+\textbf{Forecast results.} The 52-week mean has a larger MSE than the expanding mean for all six
+ETFs. For instance, SPY's RMSE is 2.02\% with out-of-sample $R^2=-1.75\%$. Across all assets
+the $R^2$ values range from $-2.07\%$ to $-0.45\%$. On the common portfolio, the rolling covariance
+has variance MAE $3.84\times10^{-5}$ versus $5.36\times10^{-5}$ for the expanding covariance.
+
+\textbf{Reproduction.} Run \texttt{python -m src.run} from the project root to rebuild the data,
+validation tables and figures. The tests check dates, labels, information cutoffs, weights and costs.
+ChatGPT and Claude drafted parts of the code. The design choices, checks and fixes are ours and are traced in \texttt{ai\_governance/}.
+
+\section{Risks and Plan}
+{\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.1cm}LL@{}}
+\toprule
+Risk & Why it matters here & What we do\\\midrule
+Overfitting the validation & 6 baseline settings tried in Week 2 and 48 $k$-NN settings planned in Week 3, all on the same 364 weeks & grid fixed in advance, test run once, bootstrap interval on each comparison\\
+Noisy mean forecasts & rolling mean already has $R^2<0$; max-Sharpe trades on noise (7.1\% turnover/week) & keep the min-variance mode, 40\% cap, costs in every result\\
+Few neighbours in rare regimes & VIX $\geq 30$ in only 6\% of validation weeks & $k$ from 20 to 100, track the average neighbour distance\\
+Redundant features & VIX and SPY volatility correlated at 0.874 & scaler fitted on past weeks only, feature ablation\\
+Unseen regime & in 2022 stocks and bonds fell together; the reference rule held 74\% in IEF and LQD on average in validation & report 2022 and the max drawdown separately\\
+Look-ahead leakage & neighbours or scaler could use future weeks & gap $g$, neighbours need $s+1\le t$, tests\\
+HMM does not converge & few crisis weeks to learn from & 2 states, several random starts, fallback: $k$-NN only\\\bottomrule
+\end{tabularx}}
+
+\smallskip
+\textbf{Plan, in order.} (1) $k$-NN estimator and leakage test (Simon), (2) grid search on validation
+(Simon), (3) tree, Lasso and Voting (Simon), (4) HMM (Pierre), (5) feature ablation (Sacha),
+(6) Week 4: one test run, comparison with 104-week minimum variance, report and oral.
+
+\begin{thebibliography}{9}\footnotesize
+\setlength{\itemsep}{0pt}
+\bibitem{campbell} J.~Y.~Campbell, S.~B.~Thompson (2008). Predicting excess stock returns out of sample. \emph{Rev. Financ. Stud.} 21(4).
+\bibitem{czasonis} M.~Czasonis, M.~Kritzman, D.~Turkington (2020). Addition by subtraction: a better way to forecast factor returns (and everything else). \emph{J. Portf. Manag.} 46(8).
+\bibitem{demiguel} V.~DeMiguel, L.~Garlappi, R.~Uppal (2009). Optimal versus naive diversification. \emph{Rev. Financ. Stud.} 22(5).
+\bibitem{gu} S.~Gu, B.~Kelly, D.~Xiu (2020). Empirical asset pricing via machine learning. \emph{Rev. Financ. Stud.} 33(5).
+\bibitem{kritzman} M.~Kritzman, S.~Page, D.~Turkington (2012). Regime shifts: implications for dynamic strategies. \emph{Financ. Anal. J.} 68(3).
+\bibitem{ledoit2004} O.~Ledoit, M.~Wolf (2004). A well-conditioned estimator for large-dimensional covariance matrices. \emph{JMVA} 88(2).
+\bibitem{markowitz} H.~Markowitz (1952). Portfolio selection. \emph{J. Finance} 7(1).
+\bibitem{politis} D.~N.~Politis, J.~P.~Romano (1994). The stationary bootstrap. \emph{J. Am. Stat. Assoc.} 89(428).
+\bibitem{white} H.~White (2000). A reality check for data snooping. \emph{Econometrica} 68(5).
+\end{thebibliography}
+\end{document}

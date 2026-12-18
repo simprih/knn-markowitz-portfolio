@@ -1,4 +1,4 @@
-,pos_SPY_%,pos_EEM_%,pos_IEF_%,pos_LQD_%,pos_GLD_%,pos_VNQ_%,vix_ge_19.6_%,vix_ge_30_%,stress_episode_%,weeks
-pool,52.3,56.2,53.8,54.6,61.5,53.8,43.5,14.6,11.5,260.0
-validation,58.7,51.4,57.9,62.8,53.0,57.9,26.2,5.7,0.0,366.0
-test,58.3,55.5,53.0,55.5,55.1,54.2,33.5,6.0,14.1,516.0
+,positive_SPY_pct,positive_EEM_pct,positive_IEF_pct,positive_LQD_pct,positive_GLD_pct,positive_VNQ_pct,vix_above_pool_tercile_pct,vix_ge_30_pct,stress_episode_pct,weeks
+pool,52.3,56.2,53.8,54.6,61.5,53.8,33.3,15.3,11.5,261.0
+validation,58.5,51.1,57.7,62.6,52.7,58.0,14.8,5.8,0.0,365.0
+test,58.3,55.5,53.0,55.5,55.1,54.2,18.6,6.2,14.1,516.0

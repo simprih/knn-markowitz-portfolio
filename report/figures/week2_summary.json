@@ -1,0 +1,50 @@
+{
+  "weeks": 364,
+  "first_trade": "2010-01-08",
+  "last_outcome": "2016-12-30",
+  "cap": 0.4,
+  "cost_bps": 10,
+  "selected_window": 104,
+  "selected_mode": "min_variance",
+  "variance_mae": {
+    "rolling_52_variance": 3.841279796557814e-05,
+    "historical_variance": 5.3620216371368744e-05
+  },
+  "fixed_minus_equal_sharpe": -0.010614963525659715,
+  "fixed_minus_equal_95ci": [
+    -0.42939046806180403,
+    0.5605007386053934
+  ],
+  "selected_minus_equal_sharpe": 0.7738875165535768,
+  "selected_minus_equal_95ci": [
+    0.21665891010855803,
+    1.3383834835304844
+  ],
+  "reality_check": {
+    "best_gain": 0.7738875165535768,
+    "p_value": 0.01,
+    "best_without_skill_95q": 0.5712979789702092,
+    "selection_aware_95ci": [
+      0.2394685874819918,
+      1.3396774672427652
+    ]
+  },
+  "selected_minus_equal_95ci_stationary": [
+    0.22976001275000243,
+    1.385560433885125
+  ],
+  "selected_minus_equal_95ci_by_block": {
+    "4": [
+      0.21228878073808446,
+      1.3297626676997822
+    ],
+    "8": [
+      0.21665891010855803,
+      1.3383834835304844
+    ],
+    "12": [
+      0.2006002915393291,
+      1.437542845643069
+    ]
+  }
+}
