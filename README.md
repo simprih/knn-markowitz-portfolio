@@ -10,26 +10,26 @@ Gaussian hidden Markov model of regimes.
 
 ## Layout
 
-```
-requirements.txt                    pinned versions for the notebooks (Python 3.13)
-notebooks/01_data_preparation.ipynb frozen Yahoo snapshot -> weekly dataset, split, leakage checks
-notebooks/02_eda.ipynb              EDA, decision statistics on the pool (2005-2009) only
-notebooks/03_baseline.ipynb         rolling Markowitz grid, 1/N, forecasts, bootstrap, White, robustness
-notebooks/04_knn.ipynb              k-NN, 48 settings on validation, leakage checks, neighbours by regime
-notebooks/05_tree_lasso_voting.ipynb  decision tree, Lasso, Voting of the mean forecasts
-notebooks/06_hmm.ipynb              Gaussian HMM, filtered regime probabilities (out-of-course model)
-notebooks/07_feature_ablation.ipynb one feature removed at a time from the selected k-NN
-notebooks/08_final_test.ipynb       single run on the test period (2017-2026), frozen settings (run on 9 Dec)
-notebooks/09_report_figures.ipynb   figures of the final report, from the saved results only
-data/raw/yahoo_prices.csv           frozen Yahoo download (2004-06-01 to 2026-11-26)
-data/processed/                     weekly dataset and the validation results of notebooks 04 to 07
-report/Report_Group_IF4.pdf         final report (LaTeX source: report/final/final_report.tex)
-report/presentation/                defense slides (Slides_Group_IF4.pptx, and a PDF export)
-report/week1/, report/week2/        Week 1 and Week 2 reports (LaTeX source + PDF)
-report/figures/                     Week 2 figures and tables
-ai_governance/                      CONTRIBUTIONS.md, PROMPT_LOG.md, AI_AUDIT.md
-archive/week2/                      Week 2 code as submitted (src/, tests/, its requirements.txt)
-```
+| Path | Content |
+|---|---|
+| `requirements.txt` | pinned versions for the notebooks (Python 3.13) |
+| `notebooks/01_data_preparation.ipynb` | frozen Yahoo snapshot to weekly dataset, split, leakage checks |
+| `notebooks/02_eda.ipynb` | EDA, decision statistics on the pool (2005-2009) only |
+| `notebooks/03_baseline.ipynb` | rolling Markowitz grid, 1/N, forecasts, bootstrap, White, robustness |
+| `notebooks/04_knn.ipynb` | k-NN, 48 settings on validation, leakage checks, neighbours by regime |
+| `notebooks/05_tree_lasso_voting.ipynb` | decision tree, Lasso, Voting of the mean forecasts |
+| `notebooks/06_hmm.ipynb` | Gaussian HMM, filtered regime probabilities (out-of-course model) |
+| `notebooks/07_feature_ablation.ipynb` | one feature removed at a time from the selected k-NN |
+| `notebooks/08_final_test.ipynb` | single run on the test period (2017-2026), frozen settings |
+| `notebooks/09_report_figures.ipynb` | figures of the final report, from the saved results only |
+| `data/raw/yahoo_prices.csv` | frozen Yahoo download (2004-06-01 to 2026-11-26) |
+| `data/processed/` | weekly dataset and the results of notebooks 04 to 08 |
+| `report/Report_Group_IF4.pdf` | final report (LaTeX source: `report/final/final_report.tex`) |
+| `report/presentation/` | defense slides (`Slides_Group_IF4.pptx` and a PDF export) |
+| `report/week1/`, `report/week2/` | Week 1 and Week 2 reports (LaTeX source + PDF) |
+| `report/figures/` | figures of the final report (`final_*`) and of the Week 2 report |
+| `ai_governance/` | `CONTRIBUTIONS.md`, `PROMPT_LOG.md`, `AI_AUDIT.md` |
+| `archive/week2/` | Week 2 code as submitted (`src/`, `tests/`, its `requirements.txt`) |
 
 ## Run
 
