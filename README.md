@@ -1,6 +1,6 @@
 # Regime-Aware Portfolio Allocation (k-NN + Markowitz)
 
-ESILV ML Project 2026, Financial Engineering. Team: Simon Prihnenko, Sacha Audouy, Pierre Rançon.
+ESILV ML Project 2026, Financial Engineering. Team: Sacha Audouy, Pierre Rançon, Simon Prihnenko.
 
 Each week, we look for the k past weeks whose market conditions are closest to the current week and use
 the returns that followed them to estimate the expected returns and the covariance of six ETFs
