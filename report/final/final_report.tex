@@ -368,8 +368,8 @@ mean forecasts remain noise ($R^2$ from $-2.46\%$ to $0.63\%$ for the $k$-NN, $-
 \section{Discussion: Failure Modes and Limitations}
 \textbf{Covariate shift.} The EDA flagged it: the SPY-IEF correlation was $-0.43$ on average in validation and
 $-0.01$ in test. Every minimum-variance portfolio relies on bonds as a hedge (IEF and LQD held 74\% of the baseline on
-validation), so the shift hits all of them. Validation also contained no stress episode, which made it an
-optimistic period to choose settings on.
+validation), so the shift hits all of them. Validation also contained no crisis as deep as 2008 or Covid, and no joint fall of stocks and bonds,
+which made it an optimistic period to choose settings on.
 
 \textbf{Turnover.} The $k$-NN estimates are better, yet its net Sharpe is lower: before costs the gap with the baseline
 is less than half as large (gross 1.467 vs 1.493 on validation). A distance-based neighbour set is unstable from one week to
@@ -405,7 +405,7 @@ The pipeline is in \nb{notebooks/01} to \nb{09} (data, EDA, baseline, $k$-NN, tr
 final test, report figures), with pinned versions in \nb{requirements.txt}, relative paths and fixed seeds (42).
 Notebooks 02 and 03 end with \nb{assert} cells that reproduce the Week 2 numbers, and notebook 08 was checked on the
 validation period before its single run. Claude and ChatGPT were used to draft code and text; every high-stakes
-interaction is in \nb{ai\_governance/PROMPT\_LOG.md}, and the 11 flaws we caught in AI outputs (for example trading
+interaction is in \nb{ai\_governance/PROMPT\_LOG.md}, and the 12 flaws we caught in AI outputs (for example trading
 at the close used for the signal, a validation label ending in the test, regime numbers changing at each refit, and
 interpretations not supported by the outputs) are in \nb{AI\_AUDIT.md}. Module ownership is in
 \nb{CONTRIBUTIONS.md}.

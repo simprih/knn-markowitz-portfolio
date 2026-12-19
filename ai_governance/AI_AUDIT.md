@@ -1,7 +1,7 @@
 # AI audit
 
 Mistakes we found in AI-assisted drafts, how we fixed them and how we checked the fix. Individual
-entries: Sacha Audouy (#3, #8), Simon Prihnenko (#5, #6, #9, #10), Pierre Rançon (#7, #11). Entries #1 to #4 come
+entries: Sacha Audouy (#3, #8), Simon Prihnenko (#5, #6, #9, #10), Pierre Rançon (#7, #11, #12). Entries #1 to #4 come
 from the Week 1 drafts (PROMPT_LOG #1). Files and tests named in entries #1 to #8 are the Week 2 code, now in
 `archive/week2/`; since Week 3 the same checks are `assert` cells in the notebooks.
 
@@ -142,4 +142,21 @@ portfolios. The gap comes mostly from the return (6.38 % against 7.00 % per year
 imprecise. The Limits paragraph also says that Ang and Bekaert estimate regimes on returns, we on features.
 
 Check: every number above is printed in notebook 06, Part 4, and the Sharpe ratios are unchanged.
+
+## 12. An optimizer check that crashes on another machine (Pierre Rançon)
+
+Evidence: when I reran all the notebooks from scratch on Linux with `requirements.txt`, notebook 04 stopped
+in the grid search: `assert res.success` failed for max-Sharpe with a 30% cap on one week. SLSQP returned
+"Positive directional derivative for linesearch" (status 8) although the weights it found were valid.
+
+Root cause: the AI-written `solve()` treated every non-success status as a failure. Status 8 depends on
+tiny floating-point differences between machines, so the notebook ran on Simon's laptop but not on mine.
+
+Impact: anyone rerunning the project, including the grader, would have seen notebook 04 crash.
+
+Fix: `solve()` now also accepts status 8 when the weights still sum to 1. The same function is used in
+notebooks 03 to 08, so it was fixed in all of them.
+
+Check: notebooks 03 to 08 were rerun after the fix and every result file in `data/processed/` is
+byte-identical to before; on my machine the ten best k-NN settings are unchanged.
 
