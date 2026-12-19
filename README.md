@@ -8,6 +8,33 @@ the returns that followed them to estimate the expected returns and the covarian
 rolling-window Markowitz baseline, equal weights, a Voting ensemble (k-NN, decision tree, Lasso) and a
 Gaussian hidden Markov model of regimes.
 
+## Results
+
+All settings were chosen on validation (2010-2016); the test period (2017-2026) was run once with frozen
+settings. Same optimizer, 40% cap and 10 bps costs for every strategy.
+
+| Strategy | Net Sharpe, validation | Net Sharpe, test |
+|---|---:|---:|
+| Equal weight (1/N) | 0.708 | **0.458** |
+| Baseline: 104-week rolling window, min-variance | **1.482** | 0.409 |
+| k-NN (k = 60, gap 52 weeks, min-variance) | 1.421 | 0.343 |
+| Voting (k-NN + tree + Lasso means, max-Sharpe) | 0.861 | 0.336 |
+| Gaussian HMM (3 regimes, min-variance) | 1.315 | 0.322 |
+
+![Growth of $1 on the test period](report/figures/final_test_wealth.png)
+
+*Growth of $1 after costs on the test period. Grey: Q4 2018, Covid 2020, 2022.*
+
+- **Weekly expected returns are noise** (out-of-sample R2 < 0): minimum variance beats max-Sharpe in every model.
+- **Similar past weeks give a better covariance** (variance error 7.0e-5 vs 8.3e-5 on the test) and weights
+  that react to stress (+1.95% for the k-NN in the Covid crash, against -6.88% for 1/N), but the k-NN trades
+  about 4 times more than the baseline and the costs remove the gain.
+- **No difference with the baseline is significant**: k-NN minus baseline is -0.061 on validation
+  (95% CI [-0.31, 0.14]) and -0.066 on the test ([-0.29, 0.12]). In 2022 stocks and bonds fell together,
+  a regime the past did not contain, and every model lost 13% to 16%.
+
+Full analysis in [`report/Report_Group_IF4.pdf`](report/Report_Group_IF4.pdf).
+
 ## Layout
 
 | Path | Content |
